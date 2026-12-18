@@ -111,6 +111,27 @@ apache_version=$(run apache2 -v | sed -n 's|^Server version: Apache/\([0-9.]*\).
   || fail "build info Apache version doesn't match apache2 -v ($apache_version)"
 pass "build info: $(echo "$INFO" | tr -d '\n ')"
 
+echo "== Amazon RDS certificate authorities"
+# The bundle holds only Amazon RDS CAs, which PHP's OpenSSL can parse
+[ "$(run php -r '
+  $pem = file_get_contents("/usr/local/share/rds-global-bundle.pem");
+  preg_match_all("/-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----/s", $pem, $m);
+  $ok = count($m[0]) > 10;
+  foreach ($m[0] as $c) {
+    $x = openssl_x509_parse($c);
+    $ok = $ok && $x && ($x["subject"]["OU"] ?? "") === "Amazon RDS";
+  }
+  echo $ok ? "ok" : "bad";
+')" = "ok" ] || fail "RDS CA bundle missing or invalid"
+# ...and the CAs are not in the system trust store
+run sh -c '
+  set -e
+  line=$(sed -n 2p /usr/local/share/rds-global-bundle.pem)
+  test -n "$line"
+  ! grep -qxF "$line" /etc/ssl/certs/ca-certificates.crt
+' || fail "RDS CAs are in the system trust store"
+pass "RDS CA bundle (not in the system trust store)"
+
 echo "== Commands"
 set +e
 run sh -c 'exit 3'
