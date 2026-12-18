@@ -57,6 +57,32 @@ RUN set -eux; \
     ln -sfT /dev/stdout /var/log/apache2/other_vhosts_access.log; \
     mkdir -p /etc/supercronic /docker-entrypoint.d
 
+# The Amazon RDS certificate authorities, as one file for database clients to
+# pass as their CA (CodeIgniter's encrypt['ssl_ca'], mysqli's ssl_set(), or the
+# MariaDB client's ssl-ca). PHP's MySQL driver only checks the server's
+# certificate when it is given a CA, so the system trust store wouldn't help it,
+# and the CAs are left out of that store so that other TLS (curl, composer,
+# outbound APIs) doesn't trust them. Not pinned by hash: AWS adds CAs to the
+# bundle and the weekly rebuild should pick them up. The checks below catch a
+# wrong or broken download; they don't prove the file came from AWS.
+RUN set -eux; \
+    bundle=/usr/local/share/rds-global-bundle.pem; \
+    curl -fsSLo "$bundle" https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem; \
+    count=$(grep -c 'BEGIN CERTIFICATE' "$bundle"); \
+    test "$count" -gt 10; \
+    split=$(mktemp -d); \
+    awk -v dir="$split" '/BEGIN CERTIFICATE/ { n++; f = sprintf("%s/%03d.pem", dir, n) } \
+         f { print > f } \
+         /END CERTIFICATE/ { close(f); f = "" }' "$bundle"; \
+    test "$(ls "$split" | wc -l)" -eq "$count"; \
+    for crt in "$split"/*.pem; do \
+      openssl x509 -noout -subject -nameopt RFC2253 -in "$crt" \
+        | grep -q 'OU=Amazon RDS,O=Amazon Web Services\\, Inc\.,' \
+        || { echo "not an Amazon RDS CA: $crt" >&2; exit 1; }; \
+    done; \
+    rm -rf "$split"; \
+    chmod 644 "$bundle"
+
 ENV APACHE_DOCUMENT_ROOT=/var/www/html \
     CRONTAB=/etc/supercronic/crontab \
     PHP_MEMORY_LIMIT=128M \

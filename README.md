@@ -18,6 +18,7 @@ Based on the official `php:<version>-fpm` image, with:
 - Composer, `install-php-extensions` (to add extensions in an app's Dockerfile), `git`, `zip`, `unzip`, `curl`
 - [supercronic](https://github.com/aptible/supercronic) for cron, and [s6-overlay](https://github.com/just-containers/s6-overlay) to supervise processes
 - Hardened PHP (`php.ini-production`, `expose_php` off) and Apache (no version in headers or error pages, no `TRACE`)
+- The [Amazon RDS certificate authorities](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html) at `/usr/local/share/rds-global-bundle.pem`, for TLS to RDS databases. Pass it as the connection's CA: CodeIgniter's `encrypt => ['ssl_ca' => '/usr/local/share/rds-global-bundle.pem', 'ssl_verify' => true]`, mysqli's `ssl_set()`, or `ssl-ca` for the MariaDB client. PHP only checks the server's certificate when given a CA, so `MYSQLI_CLIENT_SSL` on its own encrypts without verifying. The CAs are deliberately not in the system trust store, so other TLS (curl, composer, outbound APIs) doesn't trust them. Downloaded on each build, so the weekly build picks up new CAs.
 
 ### Roles
 
